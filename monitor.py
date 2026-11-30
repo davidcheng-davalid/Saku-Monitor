@@ -57,7 +57,7 @@ def auto_login(page) -> bool:
             print("Approval screen detected. Clicking 承認する...")
             approve_btn.click()
             # Wait until redirected back to sakucolle
-            page.wait_for_url("**/sakucolle.sakurazaka46.com/**", timeout=20000)
+            page.wait_for_url("**/*sakucolle.sakurazaka46.com/**", timeout=20000)
             page.wait_for_load_state("networkidle", timeout=15000)
             page.wait_for_timeout(2000)
 
