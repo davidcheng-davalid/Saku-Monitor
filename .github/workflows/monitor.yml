@@ -34,8 +34,12 @@ jobs:
 
       - name: Save updated snapshots
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add snapshots.json
-          git diff --staged --quiet || git commit -m "Update prize snapshots"
-          git push
+          if [ -f snapshots.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add snapshots.json
+            git diff --staged --quiet || git commit -m "Update prize snapshots"
+            git push
+          else
+            echo "No snapshots.json generated; skipping commit."
+          fi
