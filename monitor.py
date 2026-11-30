@@ -76,6 +76,14 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
         )
         page = context.new_page()
 
+        # Log background API calls and any 4xx/5xx errors
+        def log_response(res):
+            if res.status >= 400 or "api" in res.url.lower() or "goods" in res.url.lower():
+                if not any(res.url.endswith(ext) for ext in (".js", ".css", ".png", ".svg", ".woff2")):
+                    print(f"  [NET] {res.status} {res.url}")
+
+        page.on("response", log_response)
+
         try:
             page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
 
