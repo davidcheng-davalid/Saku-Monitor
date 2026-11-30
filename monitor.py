@@ -21,7 +21,10 @@ def notify(message: str):
     try:
         res = requests.post(
             WEBHOOK_URL.strip(),
-            json={"content": message[:1990]},
+            json={
+                "content": message[:1990],
+                "allowed_mentions": {"parse": ["everyone"]},
+            },
             timeout=10,
         )
         if res.status_code >= 400:
