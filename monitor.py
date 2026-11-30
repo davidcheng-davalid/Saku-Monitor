@@ -64,50 +64,31 @@ def auto_login(page) -> bool:
 
 def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
     results = {}
-    login_failed = False
+    session_expired = False
     btn_selector = 'a:has-text("残り賞品の詳細を見る"), button:has-text("残り賞品の詳細を見る")'
     list_selector = 'ul[class*="list-challenge"] li'
+
+    auth_raw = os.environ.get("SAKUCOLLE_AUTH_JSON", "")
+    storage_state = json.loads(auth_raw) if auth_raw.strip() else None
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, channel="chromium")
         context = browser.new_context(
+            storage_state=storage_state,
             locale="ja-JP",
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         )
         page = context.new_page()
 
-        # Log background API calls and any 4xx/5xx errors
-        def log_response(res):
-            if "/api/proxy/auth/login" in res.url:
-                try:
-                    data = res.json()
-                    # Print keys and non-sensitive status info only
-                    safe = {k: ("<redacted>" if "token" in k.lower() else v) for k, v in data.items()} if isinstance(data, dict) else str(data)[:200]
-                    print(f"  [AUTH] {res.status} {res.url} -> {safe}")
-                except Exception:
-                    print(f"  [AUTH] {res.status} {res.url} -> {res.text()[:200]}")
-            elif res.status >= 400 and "sakucolle.sakurazaka46.com" in res.url:
-                try:
-                    body = res.text()[:200]
-                except Exception:
-                    body = "<unreadable>"
-                print(f"  [NET] {res.status} {res.url} -> {body}")
-
         try:
             page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
 
-            if "auth/login" in page.url.lower() or page.locator("#idpwLgid").count() > 0:
-                print("Login required. Running auto-login...")
-                if not auto_login(page):
-                    browser.close()
-                    return True, {}
-                page.goto("https://www.sakucolle.sakurazaka46.com/mypage", wait_until="networkidle", timeout=30000)
-                page.wait_for_timeout(2000)
-                page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
+            if "/auth/" in page.url.lower() or page.locator("#idpwLgid").count() > 0:
+                print("Session expired or invalid SAKUCOLLE_AUTH_JSON.")
+                browser.close()
+                return True, {}
 
-            # Give Next.js/React a moment to finish hydrating click handlers
             page.wait_for_timeout(2000)
-
             detail_buttons = page.locator(btn_selector)
             if detail_buttons.count() == 0:
                 detail_buttons = page.get_by_text("残り賞品の詳細を見る")
@@ -125,20 +106,6 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
                 btn = detail_buttons.nth(idx)
                 btn.scroll_into_view_if_needed()
                 btn.click()
-
-                # Wait for URL to leave /goods (if not, try a direct JS click)
-                try:
-                    page.wait_for_url("**/goods/*", timeout=8000)
-                except Exception:
-                    print(f"Standard click on tier {idx + 1} did not navigate. Retrying with JS click...")
-                    btn.evaluate("el => el.click()")
-                    try:
-                        page.wait_for_url("**/goods/*", timeout=8000)
-                    except Exception:
-                        html = btn.evaluate("el => el.outerHTML")
-                        print(f"Tier {idx + 1} still stayed on {page.url}. Button HTML: {html}")
-                        continue
-
                 page.wait_for_selector(list_selector, timeout=15000)
 
                 current_url = page.url
@@ -161,8 +128,7 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
 
         browser.close()
 
-    return login_failed, results
-
+    return session_expired, results
 
 def main():
     snapshots = load_snapshots()
