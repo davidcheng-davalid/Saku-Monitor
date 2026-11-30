@@ -14,11 +14,22 @@ PASSWORD = os.environ.get("SAKUCOLLE_PASSWORD", "")
 
 def notify(message: str):
     print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}]\n{message}\n{'-' * 40}")
-    if WEBHOOK_URL:
-        try:
-            requests.post(WEBHOOK_URL, json={"content": message[:1990]}, timeout=10)
-        except Exception as e:
-            print(f"Webhook error: {e}")
+    if not WEBHOOK_URL or not WEBHOOK_URL.strip():
+        print("Webhook skipped: DISCORD_WEBHOOK_URL is empty.")
+        return
+
+    try:
+        res = requests.post(
+            WEBHOOK_URL.strip(),
+            json={"content": message[:1990]},
+            timeout=10,
+        )
+        if res.status_code >= 400:
+            print(f"Discord rejected webhook ({res.status_code}): {res.text}")
+        else:
+            print(f"Discord webhook sent successfully ({res.status_code}).")
+    except Exception as e:
+        print(f"Webhook request failed: {e}")
 
 
 def load_snapshots() -> dict[str, dict[str, str]]:
