@@ -56,12 +56,15 @@ def auto_login(page) -> bool:
         if approve_btn.count() > 0:
             print("Approval screen detected. Clicking 承認する...")
             approve_btn.click()
+            # Wait until redirected back to sakucolle
+            page.wait_for_url("**/sakucolle.sakurazaka46.com/**", timeout=20000)
             page.wait_for_load_state("networkidle", timeout=15000)
             page.wait_for_timeout(2000)
 
+        print(f"Post-login URL: {page.url}")
         return "/auth/" not in page.url.lower()
     except Exception as e:
-        print(f"Auto-login failed: {e}")
+        print(f"Auto-login failed: {e} (Current URL: {page.url})")
         return False
 
 
@@ -72,7 +75,10 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        context = browser.new_context()
+        context = browser.new_context(
+            locale="ja-JP",
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        )
         page = context.new_page()
 
         for url in TARGET_URLS:
@@ -80,7 +86,7 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
                 page.goto(url, wait_until="networkidle", timeout=30000)
 
                 try:
-                    page.wait_for_selector(list_selector, timeout=10000)
+                    page.wait_for_selector(list_selector, timeout=15000)
                 except Exception:
                     is_login_page = (
                         "auth/login" in page.url.lower()
@@ -90,12 +96,15 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
                         print("Login required. Running auto-login...")
                         if auto_login(page):
                             page.goto(url, wait_until="networkidle", timeout=30000)
-                            page.wait_for_selector(list_selector, timeout=10000)
+                            page.wait_for_selector(list_selector, timeout=15000)
                         else:
                             login_failed = True
                             break
                     else:
+                        snippet = " ".join(page.locator("body").inner_text().split())[:300]
                         print(f"Prize list not found on {url}")
+                        print(f"  -> Actual URL: {page.url}")
+                        print(f"  -> Page text: {snippet}")
                         continue
 
                 title_el = page.locator("main h2")
@@ -112,7 +121,10 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
 
                 results[url] = (prize_title, members)
             except Exception as e:
+                snippet = " ".join(page.locator("body").inner_text().split())[:300]
                 print(f"Error loading {url}: {e}")
+                print(f"  -> Actual URL: {page.url}")
+                print(f"  -> Page text: {snippet}")
 
         browser.close()
 
