@@ -69,7 +69,7 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
     list_selector = 'ul[class*="list-challenge"] li'
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(headless=True, channel="chromium")
         context = browser.new_context(
             locale="ja-JP",
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -78,9 +78,12 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
 
         # Log background API calls and any 4xx/5xx errors
         def log_response(res):
-            if res.status >= 400 or "api" in res.url.lower() or "goods" in res.url.lower():
-                if not any(res.url.endswith(ext) for ext in (".js", ".css", ".png", ".svg", ".woff2")):
-                    print(f"  [NET] {res.status} {res.url}")
+            if res.status >= 400 and "sakucolle.sakurazaka46.com" in res.url:
+                try:
+                    body = res.text()[:200]
+                except Exception:
+                    body = "<unreadable>"
+                print(f"  [NET] {res.status} {res.url} -> {body}")
 
         page.on("response", log_response)
 
