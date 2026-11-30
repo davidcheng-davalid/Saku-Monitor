@@ -174,7 +174,7 @@ def main():
                 snapshots[url] = current_members
                 updated = True
                 change_text = "\n".join(changes)
-                notify(f"🚨 **{title}**\n{change_text}\n{url}")
+                notify(f"@everyone\n🚨 **{title}**\n{change_text}\n{url}")
             else:
                 print(f"{title}: No changes.")
 
