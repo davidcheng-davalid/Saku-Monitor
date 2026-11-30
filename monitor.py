@@ -4,14 +4,9 @@ import time
 import requests
 from playwright.sync_api import sync_playwright
 
-TARGET_URLS = [
-    "https://www.sakucolle.sakurazaka46.com/challenge/5374ce37-b1d8-4a1b-b794-3a01caf5ff63/goods/bcec3ded-41ff-40dd-bf76-817d207e5a2a",
-    "https://www.sakucolle.sakurazaka46.com/challenge/5374ce37-b1d8-4a1b-b794-3a01caf5ff63/goods/78e4a8c7-8dc1-48d5-86f6-d278c4720caf",
-    "https://www.sakucolle.sakurazaka46.com/challenge/5374ce37-b1d8-4a1b-b794-3a01caf5ff63/goods/57b99d44-66d7-45d2-add0-67aac1504ab9",
-    "https://www.sakucolle.sakurazaka46.com/challenge/5374ce37-b1d8-4a1b-b794-3a01caf5ff63/goods/2041bf4c-fde6-49d9-acbb-0a5416556e70",
-]
-
+GOODS_LIST_URL = "https://www.sakucolle.sakurazaka46.com/challenge/5374ce37-b1d8-4a1b-b794-3a01caf5ff63/goods"
 SNAPSHOT_FILE = "snapshots.json"
+
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "")
 EMAIL = os.environ.get("SAKUCOLLE_EMAIL", "")
 PASSWORD = os.environ.get("SAKUCOLLE_PASSWORD", "")
@@ -56,7 +51,6 @@ def auto_login(page) -> bool:
         if approve_btn.count() > 0:
             print("Approval screen detected. Clicking 承認する...")
             approve_btn.click()
-            # Wait until redirected back to sakucolle
             page.wait_for_url("**/*sakucolle.sakurazaka46.com/**", timeout=20000)
             page.wait_for_load_state("networkidle", timeout=15000)
             page.wait_for_timeout(2000)
@@ -71,6 +65,7 @@ def auto_login(page) -> bool:
 def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
     results = {}
     login_failed = False
+    detail_btn_text = "残り賞品の詳細を見る"
     list_selector = 'ul[class*="list-challenge"] li'
 
     with sync_playwright() as p:
@@ -81,34 +76,35 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
         )
         page = context.new_page()
 
-        for url in TARGET_URLS:
-            try:
-                page.goto(url, wait_until="networkidle", timeout=30000)
+        try:
+            page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
 
-                try:
-                    page.wait_for_selector(list_selector, timeout=15000)
-                except Exception:
-                    is_login_page = (
-                        "auth/login" in page.url.lower()
-                        or page.locator("#idpwLgid").count() > 0
-                    )
-                    if is_login_page:
-                        print("Login required. Running auto-login...")
-                        if auto_login(page):
-                            page.goto(url, wait_until="networkidle", timeout=30000)
-                            page.wait_for_selector(list_selector, timeout=15000)
-                        else:
-                            login_failed = True
-                            break
-                    else:
-                        snippet = " ".join(page.locator("body").inner_text().split())[:300]
-                        print(f"Prize list not found on {url}")
-                        print(f"  -> Actual URL: {page.url}")
-                        print(f"  -> Page text: {snippet}")
-                        continue
+            # Handle login if redirected
+            if "auth/login" in page.url.lower() or page.locator("#idpwLgid").count() > 0:
+                print("Login required. Running auto-login...")
+                if not auto_login(page):
+                    browser.close()
+                    return True, {}
+                page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
 
+            # Wait for the 4 "残り賞品の詳細を見る" buttons on /goods
+            detail_buttons = page.get_by_text(detail_btn_text)
+            detail_buttons.first.wait_for(state="visible", timeout=15000)
+            total_prizes = detail_buttons.count()
+            print(f"Found {total_prizes} prize tiers on /goods.")
+
+            for idx in range(total_prizes):
+                # Return to /goods before clicking the next prize
+                if idx > 0:
+                    page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
+                    detail_buttons.first.wait_for(state="visible", timeout=15000)
+
+                detail_buttons.nth(idx).click()
+                page.wait_for_selector(list_selector, timeout=15000)
+
+                current_url = page.url
                 title_el = page.locator("main h2")
-                prize_title = " ".join(title_el.inner_text().split()) if title_el.count() else url
+                prize_title = " ".join(title_el.inner_text().split()) if title_el.count() else f"Prize {idx + 1}"
 
                 members = {}
                 items = page.locator(list_selector)
@@ -119,12 +115,10 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
                         status = spans.nth(1).inner_text().strip()
                         members[name] = status
 
-                results[url] = (prize_title, members)
-            except Exception as e:
-                snippet = " ".join(page.locator("body").inner_text().split())[:300]
-                print(f"Error loading {url}: {e}")
-                print(f"  -> Actual URL: {page.url}")
-                print(f"  -> Page text: {snippet}")
+                results[current_url] = (prize_title, members)
+
+        except Exception as e:
+            print(f"Error while scraping prizes: {e} (Current URL: {page.url})")
 
         browser.close()
 
@@ -146,7 +140,8 @@ def main():
             snapshots[url] = current_members
             updated = True
             in_stock = [f"{m} ({s})" for m, s in current_members.items() if s != "終了"]
-            print(f"Initialized: {title} ({len(in_stock)}/{len(current_members)} left)")
+            summary = ", ".join(in_stock) if in_stock else "All 終了"
+            print(f"Initialized: {title} -> {summary}")
         else:
             prev_members = snapshots[url]
             changes = []
