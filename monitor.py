@@ -100,7 +100,7 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
                     detail_buttons.first.wait_for(state="visible", timeout=15000)
 
                 detail_buttons.nth(idx).click()
-                page.wait_for_selector(list_selector, timeout=15000)
+                page.wait_for_selector(list_selector, timeout=30000)
 
                 current_url = page.url
                 title_el = page.locator("main h2")
