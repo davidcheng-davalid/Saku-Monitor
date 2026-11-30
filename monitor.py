@@ -78,14 +78,20 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
 
         # Log background API calls and any 4xx/5xx errors
         def log_response(res):
-            if res.status >= 400 and "sakucolle.sakurazaka46.com" in res.url:
+            if "/api/proxy/auth/login" in res.url:
+                try:
+                    data = res.json()
+                    # Print keys and non-sensitive status info only
+                    safe = {k: ("<redacted>" if "token" in k.lower() else v) for k, v in data.items()} if isinstance(data, dict) else str(data)[:200]
+                    print(f"  [AUTH] {res.status} {res.url} -> {safe}")
+                except Exception:
+                    print(f"  [AUTH] {res.status} {res.url} -> {res.text()[:200]}")
+            elif res.status >= 400 and "sakucolle.sakurazaka46.com" in res.url:
                 try:
                     body = res.text()[:200]
                 except Exception:
                     body = "<unreadable>"
                 print(f"  [NET] {res.status} {res.url} -> {body}")
-
-        page.on("response", log_response)
 
         try:
             page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
@@ -95,6 +101,8 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
                 if not auto_login(page):
                     browser.close()
                     return True, {}
+                page.goto("https://www.sakucolle.sakurazaka46.com/mypage", wait_until="networkidle", timeout=30000)
+                page.wait_for_timeout(2000)
                 page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
 
             # Give Next.js/React a moment to finish hydrating click handlers
