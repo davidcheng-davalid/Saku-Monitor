@@ -27,8 +27,7 @@ jobs:
 
       - name: Run monitor
         env:
-          SAKUCOLLE_EMAIL: ${{ secrets.SAKUCOLLE_EMAIL }}
-          SAKUCOLLE_PASSWORD: ${{ secrets.SAKUCOLLE_PASSWORD }}
+          SAKUCOLLE_AUTH_JSON: ${{ secrets.SAKUCOLLE_AUTH_JSON }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python monitor.py
 
