@@ -65,7 +65,7 @@ def auto_login(page) -> bool:
 def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
     results = {}
     login_failed = False
-    detail_btn_text = "残り賞品の詳細を見る"
+    btn_selector = 'a:has-text("残り賞品の詳細を見る"), button:has-text("残り賞品の詳細を見る")'
     list_selector = 'ul[class*="list-challenge"] li'
 
     with sync_playwright() as p:
@@ -79,7 +79,6 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
         try:
             page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
 
-            # Handle login if redirected
             if "auth/login" in page.url.lower() or page.locator("#idpwLgid").count() > 0:
                 print("Login required. Running auto-login...")
                 if not auto_login(page):
@@ -87,20 +86,41 @@ def fetch_all_prizes() -> tuple[bool, dict[str, tuple[str, dict[str, str]]]]:
                     return True, {}
                 page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
 
-            # Wait for the 4 "残り賞品の詳細を見る" buttons on /goods
-            detail_buttons = page.get_by_text(detail_btn_text)
+            # Give Next.js/React a moment to finish hydrating click handlers
+            page.wait_for_timeout(2000)
+
+            detail_buttons = page.locator(btn_selector)
+            if detail_buttons.count() == 0:
+                detail_buttons = page.get_by_text("残り賞品の詳細を見る")
+
             detail_buttons.first.wait_for(state="visible", timeout=15000)
             total_prizes = detail_buttons.count()
             print(f"Found {total_prizes} prize tiers on /goods.")
 
             for idx in range(total_prizes):
-                # Return to /goods before clicking the next prize
                 if idx > 0:
                     page.goto(GOODS_LIST_URL, wait_until="networkidle", timeout=30000)
+                    page.wait_for_timeout(1500)
                     detail_buttons.first.wait_for(state="visible", timeout=15000)
 
-                detail_buttons.nth(idx).click()
-                page.wait_for_selector(list_selector, timeout=30000)
+                btn = detail_buttons.nth(idx)
+                btn.scroll_into_view_if_needed()
+                btn.click()
+
+                # Wait for URL to leave /goods (if not, try a direct JS click)
+                try:
+                    page.wait_for_url("**/goods/*", timeout=8000)
+                except Exception:
+                    print(f"Standard click on tier {idx + 1} did not navigate. Retrying with JS click...")
+                    btn.evaluate("el => el.click()")
+                    try:
+                        page.wait_for_url("**/goods/*", timeout=8000)
+                    except Exception:
+                        html = btn.evaluate("el => el.outerHTML")
+                        print(f"Tier {idx + 1} still stayed on {page.url}. Button HTML: {html}")
+                        continue
+
+                page.wait_for_selector(list_selector, timeout=15000)
 
                 current_url = page.url
                 title_el = page.locator("main h2")
