@@ -1,0 +1,41 @@
+name: Sakucolle Prize Monitor
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:  # Allows you to trigger a manual test run
+
+permissions:
+  contents: write  # Needed to commit updated snapshots.json
+
+jobs:
+  check-prizes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install playwright requests
+          playwright install chromium
+
+      - name: Run monitor
+        env:
+          SAKUCOLLE_EMAIL: ${{ secrets.SAKUCOLLE_EMAIL }}
+          SAKUCOLLE_PASSWORD: ${{ secrets.SAKUCOLLE_PASSWORD }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python monitor.py
+
+      - name: Save updated snapshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add snapshots.json
+          git diff --staged --quiet || git commit -m "Update prize snapshots"
+          git push
